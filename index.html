@@ -914,12 +914,7 @@ function nearReviewLessons(S,date){
   S.log.forEach(entry=>{
     if(win.has(entry.date)) entry.ids.forEach(id=>{if(I.byId[id]&&!ids.includes(id)) ids.push(id);});
   });
-  Object.keys(S.srs||{}).forEach(lid=>{
-    const r=S.srs[lid];
-    if(r&&r.lastReviewed&&win.has(r.lastReviewed)&&I.byId[lid]&&!ids.includes(lid)){
-      ids.push(lid);
-    }
-  });
+  /* SRS_PATCH_V1: no lastReviewed loop */
   return ids.map(id=>Object.assign({},I.byId[id],{srs:S.srs[id]||null}));
 }
 
@@ -948,9 +943,10 @@ function farSpacedBatch(S,date,quota,nearSet,excludeSet){
   const ratingWeight={hard:0,good:1,easy:2,'':3};
   const dueList=allCompleted
     .map(l=>Object.assign({},l,{srs:S.srs[l.id]||defaultSrs(null,state.settings.baseEase)}))
-    .filter(l=>l.srs.due&&l.srs.due<=date)
+    .filter(l=>!l.srs.due||l.srs.due<=date)
     .sort((a,b)=>{
-      if(a.srs.due!==b.srs.due) return a.srs.due<b.srs.due?-1:1;
+      const da=a.srs.due||'9999-12-31',db=b.srs.due||'9999-12-31';
+      if(da!==db) return da<db?-1:1;
       return (ratingWeight[a.srs.lastRating]??3)-(ratingWeight[b.srs.lastRating]??3);
     });
 
@@ -962,16 +958,6 @@ function farSpacedBatch(S,date,quota,nearSet,excludeSet){
     pickedIds.add(item.id);
   }
 
-  if(picked.length<quota){
-    const remPool=allCompleted.filter(l=>!pickedIds.has(l.id));
-    const extra=quickBatch(remPool,S.ptr,quota-picked.length);
-    extra.forEach(item=>{
-      if(picked.length<quota&&!pickedIds.has(item.id)){
-        picked.push(Object.assign({},item,{srs:S.srs[item.id]||defaultSrs(null,state.settings.baseEase)}));
-        pickedIds.add(item.id);
-      }
-    });
-  }
   return picked;
 }
 
@@ -1047,7 +1033,12 @@ function markAndRateLesson(lessonId,rating){
     if(!entry.ids.includes(lessonId)) entry.ids.push(lessonId);
   }
 
-  const next=computeNextSrs(prevSrs,rating,t);
+  let next;
+  if(prevSrs && prevSrs.due && prevSrs.due>t && rating!=='hard'){
+    next=Object.assign({},prevSrs,{lastReviewed:t});
+  }else{
+    next=computeNextSrs(prevSrs,rating,t);
+  }
   state.srs[lessonId]=next;
 
   state.history.push({
